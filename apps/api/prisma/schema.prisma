@@ -1,0 +1,520 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  USER
+  ROOT
+  ADMIN
+}
+
+enum TokenStatus {
+  ACTIVE
+  EXPIRED
+  MISSING_PERMISSION
+}
+
+enum PostStatus {
+  DRAFT
+  READY
+  SCHEDULED
+  QUEUED
+  PUBLISHING
+  PUBLISHED
+  PARTIALLY_PUBLISHED
+  PARTIAL_FAILED
+  FAILED
+  CANCELLED
+}
+
+enum DestinationStatus {
+  DRAFT
+  PENDING
+  QUEUED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+  RETRYING
+  PARTIALLY_PUBLISHED
+  CANCELLED
+}
+
+enum CommentStatus {
+  PENDING
+  POSTED
+  FAILED
+}
+
+model Plan {
+  id                String   @id @default(uuid()) @db.Uuid
+  name              String   @unique
+  code              String?  @unique
+  priceUsd          Decimal  @db.Decimal(10, 2)
+  priceIdr          Decimal  @db.Decimal(15, 2)
+  accountsQuota     Int
+  storageQuotaBytes BigInt
+  features          String[]
+  monthlyPosts      Int      @default(500)
+  maxMediaSize      BigInt   @default(104857600)
+  featureFlags      String[]
+  users             User[]
+  subscriptions     Subscription[]
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@map("plans")
+}
+
+model User {
+  id               String          @id @default(uuid()) @db.Uuid
+  email            String          @unique
+  passwordHash     String
+  refreshTokenHash String?
+  fullName         String
+  role             UserRole        @default(USER)
+  country          String
+  timezone         String
+  language         String
+  currency         String
+  planId           String          @db.Uuid
+  plan             Plan            @relation(fields: [planId], references: [id])
+  socialAccounts   SocialAccount[]
+  galleries        Gallery[]
+  posts            Post[]
+  subscriptions        Subscription[]
+  invoices             Invoice[]
+  payments             Payment[]
+  countryLockedAt      DateTime?
+  countryLockedBy      String?
+  createdAt            DateTime             @default(now())
+  updatedAt            DateTime             @updatedAt
+  countryUnlockAudits  CountryUnlockAudit[] @relation("UserAudits")
+  operatorUnlockAudits CountryUnlockAudit[] @relation("OperatorAudits")
+
+  @@index([email])
+  @@map("users")
+}
+
+model SocialAccount {
+  id                    String    @id @default(uuid()) @db.Uuid
+  userId                String    @db.Uuid
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform              String
+  providerUserId        String
+  providerUsername      String
+  displayName           String?
+  avatarUrl             String?
+  accessTokenEncrypted  String
+  refreshTokenEncrypted String?
+  tokenExpiresAt        DateTime?
+  status                String    @default("ACTIVE")
+  lastSyncAt            DateTime?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([platform, providerUserId])
+  @@index([userId])
+  @@index([platform])
+  @@index([status])
+  @@map("social_accounts")
+}
+
+enum GalleryStatus {
+  UPLOADING
+  ACTIVE
+  PROCESSING
+  FAILED
+  DELETED
+}
+
+model Gallery {
+  id            String        @id @default(uuid()) @db.Uuid
+  userId        String        @db.Uuid
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fileName      String
+  originalName  String
+  mimeType      String
+  extension     String
+  sizeBytes     BigInt
+  width         Int?
+  height        Int?
+  duration      Int?
+  storagePath   String
+  thumbnailPath String?
+  checksum      String
+  status        GalleryStatus @default(ACTIVE)
+  deletedAt     DateTime?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([createdAt])
+  @@index([checksum])
+  @@index([deletedAt])
+  @@map("galleries")
+}
+
+model Post {
+  id               String            @id @default(uuid()) @db.Uuid
+  userId           String            @db.Uuid
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title            String?
+  caption          String
+  mediaUrl         String?
+  mediaCount       Int               @default(0)
+  status           PostStatus        @default(DRAFT)
+  scheduledAt      DateTime?
+  scheduleAtUtc    DateTime?
+  timezone         String?
+  scheduleVersion  Int               @default(1)
+  postDestinations PostDestination[]
+  postComments     PostComment[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@map("posts")
+}
+
+model PostDestination {
+  id                    String                 @id @default(uuid()) @db.Uuid
+  postId                String                 @db.Uuid
+  post                  Post                   @relation(fields: [postId], references: [id], onDelete: Cascade)
+  platform              String
+  platformAccountId     String
+  socialAccountId       String?                @db.Uuid
+  status                DestinationStatus      @default(QUEUED)
+  platformPostId        String?
+  platformPostUrl       String?
+  errorCode             String?
+  errorMessage          String?
+  retryCount            Int                    @default(0)
+  publishAttempt        Int                    @default(0)
+  publishedAt           DateTime?
+  providerLatencyMs     Int?
+  idempotencyKey        String?
+  providerResponse      Json?
+  providerMetadata      Json?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+  publishTimelineEvents PublishTimelineEvent[]
+
+  @@map("post_destinations")
+}
+
+model PublishTimelineEvent {
+  id            String          @id @default(uuid()) @db.Uuid
+  destinationId String          @db.Uuid
+  destination   PostDestination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  eventType     String
+  message       String
+  createdAt     DateTime        @default(now())
+  metadata      Json?
+
+  @@map("publish_timeline_events")
+}
+
+model PostComment {
+  id           String        @id @default(uuid()) @db.Uuid
+  postId       String        @db.Uuid
+  post         Post          @relation(fields: [postId], references: [id], onDelete: Cascade)
+  commentText  String
+  commentOrder Int           @default(1)
+  delayMinutes Int           @default(0)
+  delaySeconds Int           @default(0)
+  status       CommentStatus @default(PENDING)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@map("post_comments")
+}
+
+enum QueueType {
+  PUBLISH_POST
+  REFRESH_TOKEN
+  GENERATE_THUMBNAIL
+  GARBAGE_CLEANUP
+  SUBSCRIPTION_TRANSITION
+}
+
+enum QueueStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  RETRYING
+  CANCELLED
+}
+
+model QueueJob {
+  id             String      @id @default(uuid()) @db.Uuid
+  userId         String      @db.Uuid
+  postId         String?     @db.Uuid
+  destinationId  String?     @db.Uuid
+  type           QueueType
+  status         QueueStatus @default(PENDING)
+  payload        Json
+  scheduledAtUtc DateTime
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  retryCount     Int         @default(0)
+  maxRetry       Int         @default(4)
+  lastError      String?
+  errorCode      String?
+  errorCategory  String?
+  idempotencyKey String      @unique
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([status])
+  @@index([scheduledAtUtc])
+  @@index([type])
+  @@index([userId])
+  @@index([idempotencyKey])
+  @@map("queue_jobs")
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  GRACE_PERIOD
+  CANCELLED
+  EXPIRED
+}
+
+enum InvoiceStatus {
+  PENDING
+  PAID
+  VOID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  EXPIRED
+  REFUNDED
+}
+
+model Subscription {
+  id                   String                @id @default(uuid()) @db.Uuid
+  userId               String                @db.Uuid
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  planId               String                @db.Uuid
+  plan                 Plan                  @relation(fields: [planId], references: [id])
+  status               SubscriptionStatus
+  startedAt            DateTime
+  expiresAt            DateTime
+  trialEndsAt          DateTime?
+  graceEndsAt          DateTime?
+  cancelAtPeriodEnd    Boolean               @default(false)
+  pendingPlanId        String?               @db.Uuid
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  invoices             Invoice[]
+  planFeatureSnapshots PlanFeatureSnapshot[]
+  lastTransitionAt     DateTime?
+  lastTransitionType   String?
+  subscriptionEvents   SubscriptionEvent[]
+
+  @@index([userId])
+  @@index([status])
+  @@map("subscriptions")
+}
+
+model Invoice {
+  id             String               @id @default(uuid()) @db.Uuid
+  userId         String               @db.Uuid
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subscriptionId String               @db.Uuid
+  subscription   Subscription         @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  snapshotId     String?              @db.Uuid
+  snapshot       PlanFeatureSnapshot? @relation(fields: [snapshotId], references: [id], onDelete: SetNull)
+  currency       String
+  subtotal       Decimal              @db.Decimal(15, 2)
+  tax            Decimal              @db.Decimal(15, 2)
+  discount       Decimal              @db.Decimal(15, 2)
+  total          Decimal              @db.Decimal(15, 2)
+  status         InvoiceStatus
+  invoiceNumber  String               @unique
+  issuedAt       DateTime             @default(now())
+  paidAt         DateTime?
+  payments       Payment[]
+
+  @@index([userId])
+  @@index([subscriptionId])
+  @@index([snapshotId])
+  @@index([status])
+  @@map("invoices")
+}
+
+model Payment {
+  id               String           @id @default(uuid()) @db.Uuid
+  userId           String           @db.Uuid
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invoiceId        String           @db.Uuid
+  invoice          Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  gateway          String
+  amount           Decimal          @db.Decimal(15, 2)
+  currency         String
+  status           PaymentStatus
+  transactionId    String?
+  paymentReference String?
+  paidAt           DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  paymentAttempts  PaymentAttempt[]
+
+  @@index([userId])
+  @@index([invoiceId])
+  @@index([status])
+  @@map("payments")
+}
+
+model PaymentAttempt {
+  id              String        @id @default(uuid()) @db.Uuid
+  paymentId       String        @db.Uuid
+  payment         Payment       @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  gateway         String
+  attemptNumber   Int
+  status          PaymentStatus
+  errorCode       String?
+  errorMessage    String?
+  requestPayload  Json?
+  responsePayload Json?
+  attemptedAt     DateTime      @default(now())
+  correlationId   String?
+
+  @@index([paymentId])
+  @@index([correlationId])
+  @@map("payment_attempts")
+}
+
+model PlanFeatureSnapshot {
+  id                String       @id @default(uuid()) @db.Uuid
+  subscriptionId    String       @db.Uuid
+  subscription      Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  planCode          String
+  currency          String
+  price             Decimal      @db.Decimal(15, 2)
+  maxStorage        BigInt
+  maxAccounts       Int
+  monthlyPosts      Int
+  features          String[]
+  createdAt         DateTime     @default(now())
+  invoices          Invoice[]
+
+  @@index([subscriptionId])
+  @@map("plan_feature_snapshots")
+}
+
+model CountryUnlockAudit {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @db.Uuid
+  oldCountry    String
+  newCountry    String?
+  reason        String?
+  unlockedBy    String   @db.Uuid
+  createdAt     DateTime @default(now())
+
+  user          User     @relation("UserAudits", fields: [userId], references: [id], onDelete: Cascade)
+  operator      User     @relation("OperatorAudits", fields: [unlockedBy], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([unlockedBy])
+  @@map("country_unlock_audits")
+}
+
+model SubscriptionEvent {
+  id             String   @id @default(uuid()) @db.Uuid
+  subscriptionId String   @db.Uuid
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  eventType      String
+  oldStatus      String?
+  newStatus      String?
+  payload        Json?
+  createdAt      DateTime @default(now())
+
+  @@index([subscriptionId])
+  @@index([eventType])
+  @@map("subscription_events")
+}
+
+model InvoiceSequence {
+  id            String   @id @default(uuid()) @db.Uuid
+  country       String
+  period        String
+  currentNumber Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@unique([country, period])
+  @@map("invoice_sequences")
+}
+
+model PaymentGateway {
+  id            String   @id @default(uuid()) @db.Uuid
+  provider      String
+  environment   String
+  apiKey        String
+  secret        String?
+  webhookSecret String?
+  status        String
+  updatedBy     String   @db.Uuid
+  updatedAt     DateTime @updatedAt
+  createdAt     DateTime @default(now())
+
+  @@map("payment_gateways")
+}
+
+model PlatformSecret {
+  id             String   @id @default(uuid()) @db.Uuid
+  provider       String
+  encryptedValue String
+  version        Int      @default(1)
+  isActive       Boolean  @default(true)
+  lastUsedAt     DateTime?
+  expiresAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("platform_secrets")
+}
+
+model Incident {
+  id         String    @id @default(uuid()) @db.Uuid
+  type       String
+  severity   String
+  payload    Json?
+  resolved   Boolean   @default(false)
+  resolvedAt DateTime?
+  resolvedBy String?   @db.Uuid
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@map("incidents")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String   @db.Uuid
+  actorRole    String
+  action       String
+  resourceType String
+  resourceId   String
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([actorId])
+  @@index([action])
+  @@index([resourceType])
+  @@map("audit_logs")
+}
+

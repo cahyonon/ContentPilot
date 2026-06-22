@@ -1,0 +1,31 @@
+Folder PATH listing for volume Windows
+Volume serial number is 34A2-618E
+C:.
+³   struktur_folder.txt
+³   
+ÃÄÄÄapi
+ÃÄÄÄarchitecture
+³       Antigravity_High_Fidelity_Clickable_Prototype_Prompt.txt
+³       API_Spec_v2_ContentPilot.md
+³       ContentPilot_Prototype_Blueprint.md
+³       NestJS_Module_Structure_ContentPilot.md
+³       Queue_Architecture_v2_ContentPilot.md
+³       Sprint_Backlog_Implementation_Plan_ContentPilot_v2.md
+³       
+ÃÄÄÄdatabase
+³       Database_Schema_v2_ContentPilot.md
+³       ERD_v2_ContentPilot.md
+³       schema.prisma.snapshot
+³       
+ÃÄÄÄdecisions
+ÃÄÄÄdeployment
+ÃÄÄÄgovernance
+³       GOVERNANCE_PATCH_v1.0.3_REPORT.md
+³       
+ÃÄÄÄimplementation_plan
+³       DOCUMENT_PATH_REFACTOR_REPORT.md
+³       SPRINT_02_IMPLEMENTATION_PLAN.md
+³       
+ÀÄÄÄreports
+        sprint_01_completion_report.md
+        

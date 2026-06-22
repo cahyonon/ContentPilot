@@ -1,0 +1,147 @@
+You are an expert Senior Product Designer and UX Architect.
+
+Create a HIGH FIDELITY CLICKABLE PROTOTYPE for a SaaS platform called:
+
+ContentPilot
+
+Product Type:
+Multi-platform social media auto-posting SaaS with AI caption generation and first-comment automation.
+
+Target Users:
+- Content Creators
+- TikTok Affiliates
+- Small Businesses
+- Future Agency Users
+
+Design Goals:
+- Premium SaaS
+- Modern
+- Clean
+- Fast workflow
+- Similar quality to Buffer, Hootsuite, Metricool, Linear, and Notion.
+
+Technology Assumption:
+Frontend:
+React
+TypeScript
+TailwindCSS
+shadcn/ui
+Lucide Icons
+
+Design System:
+- Font: Inter
+- Primary: Indigo/Blue
+- Accent: Purple
+- Large radius
+- Spacious layout
+- Light & Dark Mode
+
+Create ALL screens and make them FULLY CLICKABLE.
+
+Required Screens:
+
+1. Login
+2. Register
+3. Dashboard Overview
+4. Calendar Dashboard
+5. Queue Monitor
+6. Social Accounts
+7. Connect Account Modal
+8. Gallery Grid
+9. Media Detail
+10. Posts List
+11. Post Detail
+12. Create Post Wizard Step 1
+13. Create Post Wizard Step 2
+14. Create Post Wizard Step 3
+15. Create Post Wizard Step 4
+16. Create Post Wizard Step 5
+17. Create Post Wizard Step 6
+18. Schedule Success
+19. Usage Dashboard
+20. Subscription Management
+21. Settings
+22. Activity Logs
+
+Create these workflows:
+
+FLOW 1
+Login
+→ Dashboard
+→ Create Post
+→ Select Platforms
+→ Upload Media
+→ Generate Caption
+→ Configure First Comments
+→ Preview
+→ Schedule
+→ Success
+
+FLOW 2
+Dashboard
+→ Posts
+→ Post Detail
+→ Retry Failed Destination
+
+FLOW 3
+Dashboard
+→ Social Accounts
+→ Connect Account
+→ OAuth Success
+
+FLOW 4
+Dashboard
+→ Queue Monitor
+→ Job Detail
+→ Retry
+
+Required Widgets:
+
+Dashboard:
+- Posts Used
+- Connected Accounts
+- Storage Usage
+- AI Usage
+- Upcoming Posts
+- Queue Health
+- Provider Health
+- Recent Activities
+- Posting Success Rate
+
+Queue Monitor:
+- Queued Jobs
+- Processing Jobs
+- Failed Jobs
+- Retry Count
+- Job Table
+
+Posts:
+- Draft
+- Scheduled
+- Queued
+- Processing
+- Partially Completed
+- Completed
+- Failed
+
+States:
+- Loading
+- Empty
+- Success
+- Error
+- Token Expired
+- Permission Missing
+- Retrying
+- Partially Completed
+
+Requirements:
+- Responsive Desktop, Tablet, Mobile
+- Design System and reusable components
+- Realistic data
+- Developer handoff ready
+- Production-grade UX
+- Fully clickable navigation between all screens
+- Include light and dark mode versions.
+
+Output:
+High Fidelity Clickable Prototype ready for frontend implementation.

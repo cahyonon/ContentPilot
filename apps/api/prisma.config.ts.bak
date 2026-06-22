@@ -1,0 +1,13 @@
+import * as path from "path";
+import { config } from "dotenv";
+config({ path: path.resolve(__dirname, ".env") });
+
+const configObj = {
+  schema: "prisma/schema.prisma",
+  datasource: {
+    url: process.env.DATABASE_URL,
+  },
+};
+
+export default configObj;
+module.exports = configObj;

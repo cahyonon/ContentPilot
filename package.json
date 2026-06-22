@@ -1,0 +1,37 @@
+{
+  "name": "contentpilot-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ContentPilot SaaS Monorepo",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=web",
+    "dev:api": "npm run dev --workspace=api",
+    "build:web": "npm run build --workspace=web",
+    "build:api": "npm run build --workspace=api",
+    "dev": "concurrently \"npm run dev:web\" \"npm run dev:api\"",
+    "build": "npm run build:api && npm run build:web",
+    "lint": "eslint .",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
+    "db:migrate": "npm run migrate:dev --workspace=api",
+    "db:studio": "npm run studio --workspace=api",
+    "prisma:generate": "npm run prisma:generate --workspace=api",
+    "prisma:seed": "npm run prisma:seed --workspace=api",
+    "test:observability": "node src/run-tests.js",
+    "test:debug-config": "ts-node -P apps/api/tsconfig.json -T src/debug-config.ts",
+    "prepare": "husky install"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2",
+    "eslint": "^9.16.0",
+    "prettier": "^3.4.2",
+    "typescript": "~6.0.2",
+    "husky": "^9.0.11",
+    "lint-staged": "^15.2.2",
+    "@commitlint/cli": "^19.2.1",
+    "@commitlint/config-conventional": "^19.2.1"
+  }
+}

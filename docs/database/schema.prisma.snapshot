@@ -1,0 +1,281 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  QUEUED
+  PROCESSING
+  PARTIALLY_COMPLETED
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum DestinationStatus {
+  PENDING
+  PROCESSING
+  SUCCESS
+  FAILED
+  RETRYING
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  RETRYING
+  COMPLETED
+  FAILED
+}
+
+model Plan {
+  id          String        @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  users        User[]
+  features     PlanFeature[]
+
+  @@map("plans")
+}
+
+model PlanFeature {
+  id           String   @id @default(uuid()) @db.Uuid
+  planId       String   @db.Uuid
+  featureKey   String
+  featureValue String
+  createdAt    DateTime @default(now())
+
+  plan Plan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
+  @@map("plan_features")
+}
+
+model User {
+  id                String         @id @default(uuid()) @db.Uuid
+  name              String
+  email             String         @unique
+  password          String
+  timezone          String         @default("Asia/Jakarta")
+  country           String         @default("Indonesia")
+  isActive          Boolean        @default(false)
+  confirmationToken String?
+  planId            String?        @db.Uuid
+  planExpiresAt     DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  plan              Plan?          @relation(fields: [planId], references: [id], onDelete: Restrict)
+  usageCounters     UsageCounter[]
+  activityLogs      ActivityLog[]
+  socialAccounts    SocialAccount[]
+  galleries         Gallery[]
+  posts             Post[]
+
+  @@map("users")
+}
+
+model UsageCounter {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @db.Uuid
+  period          String
+  postsUsed       Int      @default(0)
+  commentsUsed    Int      @default(0)
+  storageUsed     BigInt   @default(0)
+  aiRequestsUsed  Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, period])
+  @@map("usage_counters")
+}
+
+model ActivityLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  entityType String
+  entityId   String?  @db.Uuid
+  action     String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("activity_logs")
+}
+
+model SocialAccount {
+  id                String                   @id @default(uuid()) @db.Uuid
+  userId            String                   @db.Uuid
+  platform          String
+  platformUserId    String
+  username          String?
+  accountName       String
+  avatarUrl         String?
+  accountType       String?
+  pageId            String?
+  businessId        String?
+  accessToken       String                   @db.Text
+  refreshToken      String?                  @db.Text
+  tokenExpiresAt    DateTime?
+  tokenStatus       String?
+  scope             Json?
+  lastSyncAt        DateTime?
+  lastError         String?                  @db.Text
+  provider          String?
+  providerVersion   String?
+  providerMetadata  Json?
+  isValid           Boolean                  @default(true)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  user              User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ownerships        SocialAccountOwnership[]
+  destinations      PostDestination[]
+
+  @@unique([platform, platformUserId])
+  @@index([userId])
+  @@map("social_accounts")
+}
+
+model SocialAccountOwnership {
+  id                String        @id @default(uuid()) @db.Uuid
+  socialAccountId   String        @db.Uuid
+  userId            String        @db.Uuid
+  connectedAt       DateTime
+  disconnectedAt    DateTime?
+  createdAt         DateTime      @default(now())
+
+  socialAccount SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([socialAccountId])
+  @@index([userId])
+  @@map("social_account_ownerships")
+}
+
+model Gallery {
+  id               String   @id @default(uuid()) @db.Uuid
+  userId           String   @db.Uuid
+  filePath         String
+  thumbnailPath    String?
+  originalName     String?
+  mimeType         String?
+  fileType         String
+  fileSize         BigInt
+  width            Int?
+  height           Int?
+  durationSeconds  Int?
+  checksum         String?
+  storageProvider  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  posts Post[]
+
+  @@index([userId])
+  @@map("galleries")
+}
+
+model Post {
+  id                  String          @id @default(uuid()) @db.Uuid
+  userId              String          @db.Uuid
+  title               String?
+  galleryId           String?         @db.Uuid
+  caption             String          @db.Text
+  scheduleTimezone    String?
+  scheduledAtUtc      DateTime?
+  status              PostStatus      @default(DRAFT)
+  createdAt           DateTime        @default(now())
+  updatedAt           DateTime        @updatedAt
+
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gallery       Gallery?          @relation(fields: [galleryId], references: [id], onDelete: SetNull)
+  destinations  PostDestination[]
+
+  @@index([userId])
+  @@index([status, scheduledAtUtc])
+  @@map("posts")
+}
+
+model PostDestination {
+  id                String             @id @default(uuid()) @db.Uuid
+  postId            String             @db.Uuid
+  socialAccountId   String             @db.Uuid
+  provider          String?
+  providerVersion   String?
+  providerMetadata  Json?
+  executionKey      String?            @unique @db.Uuid
+  status            DestinationStatus  @default(PENDING)
+  externalPostId    String?
+  errorMessage      String?            @db.Text
+  executedAt        DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  post            Post            @relation(fields: [postId], references: [id], onDelete: Cascade)
+  socialAccount   SocialAccount   @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  comments        PostComment[]
+  jobExecutions   JobExecution[]
+
+  @@index([postId])
+  @@index([socialAccountId])
+  @@map("post_destinations")
+}
+
+model PostComment {
+  id                String             @id @default(uuid()) @db.Uuid
+  postDestinationId String             @db.Uuid
+  commentText       String             @db.Text
+  sortOrder         Int
+  scheduledAt       DateTime
+  status            DestinationStatus  @default(PENDING)
+  errorMessage      String?            @db.Text
+  executedAt        DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  postDestination PostDestination @relation(fields: [postDestinationId], references: [id], onDelete: Cascade)
+
+  @@index([postDestinationId])
+  @@index([status, scheduledAt])
+  @@map("post_comments")
+}
+
+model JobExecution {
+  id            String     @id @default(uuid()) @db.Uuid
+  postDestinationId String? @db.Uuid
+  entityType    String
+  entityId      String?    @db.Uuid
+  executionKey  String?    @db.Uuid
+  attempt       Int        @default(1)
+  status        JobStatus  @default(QUEUED)
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  errorMessage  String?    @db.Text
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  postDestination PostDestination? @relation(fields: [postDestinationId], references: [id], onDelete: SetNull)
+
+  @@index([entityType, entityId])
+  @@index([status])
+  @@index([executionKey])
+  @@map("job_executions")
+}
