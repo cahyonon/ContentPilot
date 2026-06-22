@@ -7,6 +7,7 @@ import { TikTokProvider } from "./providers/tiktok.provider";
 import { XProvider } from "./providers/x.provider";
 import { ProviderRegistryService } from "./services/provider-registry.service";
 import { PublisherService } from "./services/publisher.service";
+import { ProviderCircuitBreakerService } from "./services/provider-circuit-breaker.service";
 import { ProviderHealthService } from "./services/provider-health.service";
 import { PublishingService } from "./publishing.service";
 import { ProviderMetricsService } from "./services/provider-metrics.service";
@@ -20,6 +21,7 @@ import { ProviderMetricsService } from "./services/provider-metrics.service";
     TikTokProvider,
     XProvider,
     ProviderRegistryService,
+    ProviderCircuitBreakerService,
     PublisherService,
     ProviderHealthService,
     PublishingService,
@@ -27,6 +29,7 @@ import { ProviderMetricsService } from "./services/provider-metrics.service";
   ],
   exports: [
     ProviderRegistryService,
+    ProviderCircuitBreakerService,
     PublisherService,
     ProviderHealthService,
     PublishingService,

@@ -332,20 +332,156 @@ async function main() {
   console.log("✅ Scenario 4 Passed");
 
   // -------------------------------------------------------------
+  // TEST SCENARIO 5: Provider Circuit Breaker OPEN State
+  // -------------------------------------------------------------
+  console.log("\n--- Scenario 5: Provider failure x3 (Circuit OPEN) ---");
+  const post5 = await prisma.post.create({
+    data: {
+      userId: user.id,
+      caption: "Rate Limit Trigger [MOCK_RATE_LIMIT]",
+      status: PostStatus.SCHEDULED,
+      scheduleVersion: 1,
+    },
+  });
+
+  const destFail5 = await prisma.postDestination.create({
+    data: {
+      postId: post5.id,
+      platform: "YOUTUBE", // using youtube to avoid messing up facebook metrics from earlier
+      platformAccountId: "yt_telemetry",
+      socialAccountId: fbAccount.id, // any active account works
+      status: DestinationStatus.QUEUED,
+    },
+  });
+
+  // Since threshold is 3, let's run it 3 times.
+  // We can just call PublisherService.publishDestination directly 3 times to simulate failures.
+  const publisherService = app.get(require("../apps/api/src/modules/publishing/services/publisher.service").PublisherService);
+
+  for (let i = 0; i < 3; i++) {
+    // Reset status to queued for retry
+    await prisma.postDestination.update({ where: { id: destFail5.id }, data: { status: DestinationStatus.QUEUED } });
+    await publisherService.publishDestination(destFail5.id);
+  }
+
+  // After 3 failures, circuit should be OPEN
+  const cbState = await prisma.providerCircuitBreaker.findUnique({ where: { platform: "YOUTUBE" } });
+  if (cbState?.state !== "OPEN") {
+    throw new Error(`Scenario 5 Failed: Circuit should be OPEN, got ${cbState?.state}`);
+  }
+  
+  const tl5 = await prisma.publishTimelineEvent.findFirst({
+    where: { destinationId: destFail5.id, eventType: "CIRCUIT_OPENED" },
+  });
+  if (!tl5) {
+    throw new Error("Scenario 5 Failed: CIRCUIT_OPENED timeline event not found");
+  }
+  
+  const audit5 = await prisma.auditLog.findFirst({
+    where: { action: "PROVIDER_CIRCUIT_OPEN", resourceId: "YOUTUBE" },
+  });
+  if (!audit5) {
+    throw new Error("Scenario 5 Failed: PROVIDER_CIRCUIT_OPEN audit log not found");
+  }
+  console.log("✅ Scenario 5 Passed");
+
+  // -------------------------------------------------------------
+  // TEST SCENARIO 6: Provider Circuit Breaker HALF_OPEN & CLOSED Recovery
+  // -------------------------------------------------------------
+  console.log("\n--- Scenario 6: After cooldown -> HALF_OPEN -> Success -> CLOSED ---");
+  // Force cooldown elapsed
+  await prisma.providerCircuitBreaker.update({
+    where: { platform: "YOUTUBE" },
+    data: { openedAt: new Date(Date.now() - 65000) }, // 65 seconds ago
+  });
+
+  // Successful publish
+  await prisma.post.update({ where: { id: post5.id }, data: { caption: "Normal Successful Post" } });
+  await prisma.postDestination.update({ where: { id: destFail5.id }, data: { status: DestinationStatus.QUEUED } });
+  
+  // This publish should trigger recoverIfCooldownElapsed (to HALF_OPEN) and then success (to CLOSED)
+  await publisherService.publishDestination(destFail5.id);
+
+  const cbState6 = await prisma.providerCircuitBreaker.findUnique({ where: { platform: "YOUTUBE" } });
+  if (cbState6?.state !== "CLOSED") {
+    throw new Error(`Scenario 6 Failed: Circuit should be CLOSED, got ${cbState6?.state}`);
+  }
+
+  const tl6_half = await prisma.publishTimelineEvent.findFirst({
+    where: { destinationId: destFail5.id, eventType: "CIRCUIT_HALF_OPEN" },
+  });
+  if (!tl6_half) {
+    throw new Error("Scenario 6 Failed: CIRCUIT_HALF_OPEN timeline event not found");
+  }
+
+  const tl6_closed = await prisma.publishTimelineEvent.findFirst({
+    where: { destinationId: destFail5.id, eventType: "CIRCUIT_CLOSED" },
+  });
+  if (!tl6_closed) {
+    throw new Error("Scenario 6 Failed: CIRCUIT_CLOSED timeline event not found");
+  }
+
+  const audit6 = await prisma.auditLog.findFirst({
+    where: { action: "PROVIDER_CIRCUIT_RECOVERY", resourceId: "YOUTUBE" },
+  });
+  if (!audit6) {
+    throw new Error("Scenario 6 Failed: PROVIDER_CIRCUIT_RECOVERY audit log not found");
+  }
+  console.log("✅ Scenario 6 Passed");
+
+  // -------------------------------------------------------------
+  // TEST SCENARIO 7: Provider Circuit Breaker Block Request When OPEN
+  // -------------------------------------------------------------
+  console.log("\n--- Scenario 7: Circuit already OPEN -> Publish Blocked ---");
+  // Force OPEN
+  await prisma.providerCircuitBreaker.update({
+    where: { platform: "YOUTUBE" },
+    data: { state: "OPEN", openedAt: new Date(), failureCount: 3 },
+  });
+
+  await prisma.postDestination.update({ where: { id: destFail5.id }, data: { status: DestinationStatus.QUEUED } });
+  
+  const result7 = await publisherService.publishDestination(destFail5.id);
+
+  if (result7.errorCode !== "PROVIDER_CIRCUIT_OPEN") {
+    throw new Error(`Scenario 7 Failed: Expected errorCode PROVIDER_CIRCUIT_OPEN, got ${result7.errorCode}`);
+  }
+
+  const dest7 = await prisma.postDestination.findUnique({ where: { id: destFail5.id } });
+  if (dest7?.status !== "FAILED") {
+    throw new Error(`Scenario 7 Failed: Destination status should be FAILED, got ${dest7?.status}`);
+  }
+
+  const tl7 = await prisma.publishTimelineEvent.findFirst({
+    where: { destinationId: destFail5.id, eventType: "PROVIDER_REQUEST_BLOCKED" },
+  });
+  if (!tl7) {
+    throw new Error("Scenario 7 Failed: PROVIDER_REQUEST_BLOCKED timeline event not found");
+  }
+
+  const audit7 = await prisma.auditLog.findFirst({
+    where: { action: "PROVIDER_CIRCUIT_BLOCK", resourceId: destFail5.id },
+  });
+  if (!audit7) {
+    throw new Error("Scenario 7 Failed: PROVIDER_CIRCUIT_BLOCK audit log not found");
+  }
+  console.log("✅ Scenario 7 Passed");
+
+  // -------------------------------------------------------------
   // CLEANUP AND TEARDOWN
   // -------------------------------------------------------------
   console.log("\n🧹 Initiating teardown & cleanup of database test records...");
   await (prisma as any).publishTimelineEvent.deleteMany({
-    where: { destination: { postId: { in: [post1.id, post2.id, post3.id] } } },
+    where: { destination: { postId: { in: [post1.id, post2.id, post3.id, post5.id] } } },
   });
   await prisma.queueJob.deleteMany({
     where: { userId: user.id },
   });
   await prisma.postDestination.deleteMany({
-    where: { postId: { in: [post1.id, post2.id, post3.id] } },
+    where: { postId: { in: [post1.id, post2.id, post3.id, post5.id] } },
   });
   await prisma.post.deleteMany({
-    where: { id: { in: [post1.id, post2.id, post3.id] } },
+    where: { id: { in: [post1.id, post2.id, post3.id, post5.id] } },
   });
   await prisma.socialAccount.deleteMany({
     where: { userId: user.id },

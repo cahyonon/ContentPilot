@@ -1,6 +1,7 @@
 import { Injectable, Logger, BadRequestException, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../../database/prisma.service";
 import { ProviderRegistryService } from "./provider-registry.service";
+import { ProviderCircuitBreakerService } from "./provider-circuit-breaker.service";
 import { DestinationStatus, PostStatus } from "@prisma/client";
 import { PublishRequest } from "../interfaces/publish-request.interface";
 import { PublishResult } from "../interfaces/publish-result.interface";
@@ -13,6 +14,7 @@ export class PublisherService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: ProviderRegistryService,
+    private readonly circuitBreaker: ProviderCircuitBreakerService,
   ) {}
 
   async publishDestination(
@@ -258,15 +260,56 @@ export class PublisherService {
       idempotencyKey,
     };
 
+    // Circuit Breaker Integration
+    await this.circuitBreaker.recoverIfCooldownElapsed(destination.platform, destination.id, post.userId);
+    const cbCheck = await this.circuitBreaker.canExecute(destination.platform);
+
+    if (cbCheck.state === "OPEN") {
+      await this.prisma.postDestination.update({
+        where: { id: destinationId },
+        data: {
+          status: DestinationStatus.FAILED,
+          errorCode: "PROVIDER_CIRCUIT_OPEN",
+          errorMessage: "Publishing blocked because provider circuit is OPEN.",
+        },
+      });
+      await this.prisma.publishTimelineEvent.create({
+        data: {
+          destinationId,
+          eventType: "PROVIDER_REQUEST_BLOCKED",
+          message: "Publishing blocked because provider circuit is OPEN.",
+          metadata: { platform: destination.platform, state: cbCheck.state },
+        },
+      });
+      await this.writeAuditLog(
+        "PROVIDER_CIRCUIT_BLOCK",
+        destination,
+        null,
+        "Publishing blocked because provider circuit is OPEN.",
+        post.userId
+      );
+      return {
+        success: false,
+        errorCode: "PROVIDER_CIRCUIT_OPEN",
+        errorMessage: "Publishing blocked because provider circuit is OPEN.",
+      };
+    }
+
     // 5. Call ProviderAdapter.publish()
     let result: PublishResult;
-// removed duplicate overallStart - reuse earlier variable
     try {
-
-
-
-    result = await adapter.publish(publishRequest);
+      result = await adapter.publish(publishRequest);
+      const providerLatencyMs = Math.max(Date.now() - overallStart, 1);
+      
+      if (result.success) {
+        await this.circuitBreaker.recordSuccess(destination.platform, destinationId, post.userId, providerLatencyMs);
+      } else {
+        await this.circuitBreaker.recordFailure(destination.platform, destinationId, post.userId, providerLatencyMs);
+      }
     } catch (error: any) {
+      const providerLatencyMs = Math.max(Date.now() - overallStart, 1);
+      await this.circuitBreaker.recordFailure(destination.platform, destinationId, post.userId, providerLatencyMs);
+      
       result = {
         success: false,
         errorCode: "UNEXPECTED_ERROR",
